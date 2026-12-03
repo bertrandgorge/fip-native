@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème AppCompat sombre : nécessaire au bouton Cast (MediaRouteButton). -->
+    <style name="Theme.FipNative" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#E2007A</item>
+        <item name="colorAccent">#E2007A</item>
+        <item name="android:windowBackground">#1C1C1E</item>
+    </style>
+</resources>

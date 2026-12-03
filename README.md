@@ -1,2 +1,50 @@
 # fip-native
-Une app Android native compatible Android Auto
+
+Une app Android native, minimaliste, pour écouter Fip, France Musique et France Inter. Elle est compatible Android Auto.
+
+Version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) : elle lève la limite de la web app avec Android Auto et avec les boutons suivant/précédent.
+
+## Fonctionnalités
+
+- **Stations** : Fip et ses webradios, France Musique et ses webradios, La musique d'Inter, France Inter, France Info et France Culture (`data/Stations.kt`). Lecture en local du flux HLS hifi.
+- **Suivant / précédent** (Bluetooth, casque, volant, notification, Android Auto) : ces boutons passent d'une station à l'autre en boucle (`playback/StationPlayer.kt`).
+- **Chromecast** : bouton Cast en haut de l'écran. L'app envoie le flux AAC Icecast au récepteur multimédia par défaut de Google.
+- **Titre en cours** via l'[API GraphQL Radio France](https://developers.radiofrance.fr/doc). Le titre est redemandé à la fin prévue du morceau, ou toutes les 30 s. Sur les radios parlées, l'app affiche l'émission en cours.
+- **Pochette** : l'API Radio France n'en fournit pas. L'app la cherche dans l'API publique iTunes Search, sans clé.
+- **Écran de verrouillage, notification, Bluetooth (AVRCP)** : titre, artiste et pochette, via la MediaSession Media3.
+- **Économiseur d'écran** (DreamService) : affiche l'heure, la station, le titre et la pochette. Le bloc se déplace toutes les minutes.
+- **Android Auto** : arborescence Fip / France Musique / Radio France, lecture et suivant/précédent.
+
+## Configuration
+
+Il faut un token pour l'API Radio France : on le demande sur https://developers.radiofrance.fr. Mettez-le dans `local.properties`, à la racine (ce fichier n'est pas versionné) :
+
+```properties
+radiofrance.token=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
+
+Sans token, la lecture fonctionne, mais l'app n'affiche que le nom de la station.
+
+## Compilation
+
+Ouvrez le dossier dans Android Studio. Le JDK 17 et le SDK 35 sont nécessaires.
+En ligne de commande : `./gradlew assembleDebug` (ou `gradlew.bat assembleDebug` sous Windows).
+
+## Tester
+
+- **Android Auto** : sur le téléphone, ouvrez Android Auto › Paramètres. Touchez « Version » plusieurs fois pour activer le mode développeur. Ensuite, dans le menu ⋮ › Paramètres développeur, cochez « Sources inconnues ». Pour tester sans voiture, utilisez le [Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu).
+- **Économiseur d'écran** : Paramètres › Affichage › Économiseur d'écran › « Fip Native – titre en cours ». Il s'affiche pendant la charge.
+
+## Architecture
+
+```
+data/      Stations, client API Radio France, recherche de pochette, état partagé (NowPlayingRepository)
+playback/  PlaybackService (MediaLibraryService Media3 : ExoPlayer ⇄ CastPlayer, Android Auto),
+           StationPlayer (next/prev = changement de station), CastOptionsProvider
+ui/        Écran Compose
+dream/     Économiseur d'écran
+```
+
+## Limites connues
+
+- Pendant un Cast, les métadonnées s'affichent dans l'app, mais pas dans la notification. Mettre à jour l'élément Cast relancerait le flux sur le récepteur.
