@@ -34,6 +34,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Appli installée à la main (hors Play Store) : on signe avec la clé de debug, ce qui
+            // permet de passer d'un build debug à un build release sans désinstaller.
+            // À remplacer par une vraie clé de release avant toute publication.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

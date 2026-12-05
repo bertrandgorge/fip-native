@@ -1,9 +1,13 @@
 package com.github.bertrandgorge.fipnative.ui
 
+import androidx.compose.foundation.BorderStroke
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,7 +31,10 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,7 +55,11 @@ import com.github.bertrandgorge.fipnative.data.NowPlayingRepository
 import com.github.bertrandgorge.fipnative.data.Station
 import com.github.bertrandgorge.fipnative.data.StationGroup
 import com.github.bertrandgorge.fipnative.data.Stations
+import com.github.bertrandgorge.fipnative.playback.StationArtwork
 import com.google.android.gms.cast.framework.CastButtonFactory
+
+private val SECTION_SPACING = 13.dp
+private val BUTTON_SPACING = 7.dp
 
 @Composable
 fun MainScreen(
@@ -60,28 +70,30 @@ fun MainScreen(
 ) {
     val state by NowPlayingRepository.state.collectAsStateWithLifecycle()
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(Background)
             .safeDrawingPadding()
     ) {
+        // Hauteur minimale = l'écran : l'espace libre se place entre la carte et les stations,
+        // qui restent calées en bas (elles ne bougent pas si le titre passe sur deux lignes).
+        // Sur un petit écran, le contenu dépasse et défile normalement.
         Column(
             Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                CastButton()
-            }
             NowPlayingCard(state, onPlayPause, onNext, onPrevious)
-            Spacer(Modifier.height(24.dp))
-            StationGroup.entries.forEach { group ->
+            Spacer(Modifier.height(SECTION_SPACING))
+            Spacer(Modifier.weight(1f))
+            StationGroup.entries.forEachIndexed { index, group ->
+                if (index > 0) Spacer(Modifier.height(SECTION_SPACING))
                 StationSection(group, state.station, onStationClick)
-                Spacer(Modifier.height(20.dp))
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
@@ -93,10 +105,12 @@ private fun NowPlayingCard(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
 ) {
-    val accent = state.station?.group?.color() ?: StationGroup.FIP.color()
+    val stationColors = (state.station ?: Stations.default).colors()
+    val accent = stationColors.background
     Surface(shape = RoundedCornerShape(16.dp), color = SurfaceColor, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Vignette calée en haut : elle ne bouge pas quand le titre passe sur deux lignes.
+            Row(verticalAlignment = Alignment.Top) {
                 Artwork(state, accent)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
@@ -121,16 +135,21 @@ private fun NowPlayingCard(
                         Text(it, fontSize = 13.sp, color = OnSurfaceMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     state.castDeviceName?.let {
-                        Text("Diffusé sur $it", fontSize = 12.sp, color = OnSurfaceMuted)
+                        Text(
+                            if (state.isCastReconnecting) "Reconnexion à $it…" else "Diffusé sur $it",
+                            fontSize = 12.sp,
+                            color = OnSurfaceMuted,
+                        )
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // Deux colonnes de même poids de part et d'autre : les contrôles restent centrés.
+                Spacer(Modifier.weight(1f))
                 IconButton(onClick = onPrevious) {
                     Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Station précédente")
                 }
@@ -141,12 +160,12 @@ private fun NowPlayingCard(
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent),
                 ) {
                     if (state.isBuffering) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                        CircularProgressIndicator(color = stationColors.content, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                     } else {
                         Icon(
                             painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                             contentDescription = if (state.isPlaying) "Pause" else "Lecture",
-                            tint = Color.White,
+                            tint = stationColors.content,
                             modifier = Modifier.size(32.dp),
                         )
                     }
@@ -154,6 +173,9 @@ private fun NowPlayingCard(
                 Spacer(Modifier.width(16.dp))
                 IconButton(onClick = onNext) {
                     Icon(painterResource(R.drawable.ic_skip_next), contentDescription = "Station suivante")
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    CastButton()
                 }
             }
         }
@@ -165,7 +187,14 @@ private fun Artwork(state: NowPlaying, accent: Color) {
     val modifier = Modifier
         .size(96.dp)
         .clip(RoundedCornerShape(8.dp))
-    val bitmap = state.artwork
+    val station = state.station
+    // Sans pochette, le logo de la station.
+    val logo = remember(station?.id) {
+        station?.let { s ->
+            StationArtwork.forStation(s).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        }
+    }
+    val bitmap = state.artwork ?: logo
     if (bitmap != null) {
         Image(bitmap.asImageBitmap(), contentDescription = "Pochette", contentScale = ContentScale.Crop, modifier = modifier)
     } else {
@@ -178,23 +207,32 @@ private fun Artwork(state: NowPlaying, accent: Color) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StationSection(group: StationGroup, current: Station?, onStationClick: (Station) -> Unit) {
-    val color = group.color()
-    Text(group.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color)
-    Spacer(Modifier.height(8.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Material 3 réserve 48 dp de zone tactile autour de chaque bouton : on la lève pour que
+    // toutes les stations tiennent sur un écran de téléphone.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        StationButtons(group, current, onStationClick)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StationButtons(group: StationGroup, current: Station?, onStationClick: (Station) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(BUTTON_SPACING)) {
         Stations.inGroup(group).forEach { station ->
             val selected = station == current
+            val colors = station.colors()
             Surface(
                 onClick = { onStationClick(station) },
-                shape = CircleShape,
-                color = if (selected) color else SurfaceColor,
-                contentColor = Color.White,
+                shape = RoundedCornerShape(10.dp),
+                color = colors.background,
+                contentColor = colors.content,
+                border = if (selected) BorderStroke(3.dp, Color.White) else null,
             ) {
                 Text(
                     station.name,
                     fontSize = 15.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
         }

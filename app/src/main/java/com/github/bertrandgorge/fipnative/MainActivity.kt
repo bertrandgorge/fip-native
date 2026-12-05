@@ -12,12 +12,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import android.view.KeyEvent
+import androidx.media3.common.C
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.Player
+import com.github.bertrandgorge.fipnative.data.NowPlayingRepository
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.github.bertrandgorge.fipnative.data.Station
 import com.github.bertrandgorge.fipnative.data.Stations
 import com.github.bertrandgorge.fipnative.playback.PlaybackService
+import com.github.bertrandgorge.fipnative.playback.StationArtwork
 import com.github.bertrandgorge.fipnative.playback.toMediaItem
 import com.github.bertrandgorge.fipnative.ui.MainScreen
 import com.github.bertrandgorge.fipnative.ui.FipTheme
@@ -32,6 +37,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        StationArtwork.init(this)
         enableEdgeToEdge()
         askNotificationPermission()
 
@@ -92,6 +98,27 @@ class MainActivity : AppCompatActivity() {
             c.prepare()
         }
         c.play()
+    }
+
+    /**
+     * En Cast, les touches de volume règlent le Chromecast. La MediaSession le fait déjà au
+     * niveau du système (lecture « distante »), mais certaines versions d'Android (12) ne
+     * transmettent plus ces touches aux sessions Cast : on les intercepte donc ici aussi.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val up = event.keyCode == KeyEvent.KEYCODE_VOLUME_UP
+        val down = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+        val c = controller
+        if ((up || down) && c != null && NowPlayingRepository.state.value.castDeviceName != null &&
+            c.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE &&
+            c.isCommandAvailable(Player.COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (up) c.increaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI) else c.decreaseDeviceVolume(C.VOLUME_FLAG_SHOW_UI)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun askNotificationPermission() {

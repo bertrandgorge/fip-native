@@ -21,18 +21,33 @@ fun Station.toMediaItem(forCast: Boolean, mediaMetadata: MediaMetadata = this.me
         .setMediaMetadata(mediaMetadata)
         .build()
 
-/** Métadonnées affichées par la notification, l'écran de verrouillage, le Bluetooth et Android Auto. */
-fun Station.metadata(info: LiveInfo?, artwork: ByteArray?): MediaMetadata =
+/**
+ * Métadonnées affichées par la notification, l'écran de verrouillage, le Bluetooth et Android Auto.
+ *
+ * Android Auto n'affiche que le titre et l'artiste (ni le sous-titre ni le nom de station).
+ * Juste après un changement de station ([showStation]), la ligne « artiste » affiche donc la
+ * station ; ensuite l'artiste du morceau (ou la station s'il n'y en a pas, ex. une émission).
+ * Sans infos sur le morceau, le titre est déjà le nom de la station : rien en dessous.
+ */
+fun Station.metadata(info: LiveInfo?, artwork: ByteArray?, showStation: Boolean = false): MediaMetadata =
     MediaMetadata.Builder()
         .setTitle(info?.title ?: fullName)
-        .setArtist(info?.artist ?: if (info == null) null else fullName)
+        .setArtist(
+            when {
+                info == null -> null
+                showStation || info.artist.isNullOrBlank() -> fullName
+                else -> info.artist
+            }
+        )
         .setAlbumTitle(
             if (info == null) null
             else listOfNotNull(info.album, info.year?.toString()).joinToString(" · ").ifBlank { fullName }
         )
         .setStation(fullName)
         .setSubtitle(fullName)
-        .apply { if (artwork != null) setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
+        // Toujours une image : sans pochette, la vignette de la station (sinon Android Auto garde
+        // l'image précédente).
+        .setArtworkData(artwork ?: StationArtwork.forStation(this), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         .setIsBrowsable(false)
         .setIsPlayable(true)
         .setMediaType(MediaMetadata.MEDIA_TYPE_RADIO_STATION)
@@ -45,7 +60,7 @@ fun Station.toBrowsableItem(): MediaItem =
         .setMediaMetadata(
             MediaMetadata.Builder()
                 .setTitle(name)
-                .setSubtitle(if (group == StationGroup.AUTRES) null else group.label)
+                .setSubtitle(if (group == StationGroup.AUTRES || standalone) null else group.label)
                 .setStation(fullName)
                 .setIsBrowsable(false)
                 .setIsPlayable(true)

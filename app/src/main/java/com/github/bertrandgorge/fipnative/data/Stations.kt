@@ -12,12 +12,15 @@ enum class StationGroup(val mediaId: String, val label: String) {
  * @param id code utilisé dans les URL de flux (ex. `fiprock`)
  * @param name libellé court affiché dans la liste (ex. `Rock`)
  * @param apiId identifiant de la station dans l'API GraphQL (ex. `FIP_ROCK`)
+ * @param standalone `true` si le nom se suffit à lui-même, sans préfixe de groupe (ex. une
+ *   station France Inter rangée avec les Fip)
  */
 data class Station(
     val id: String,
     val name: String,
     val apiId: String,
     val group: StationGroup,
+    val standalone: Boolean = false,
 ) {
     /** Flux HLS haute qualité, utilisé pour la lecture locale. */
     val hlsUrl: String get() = "https://stream.radiofrance.fr/$id/${id}_hifi.m3u8?id=radiofrance"
@@ -28,7 +31,7 @@ data class Station(
     /** Nom complet, utile hors du contexte de la liste (notification, Android Auto…). */
     val fullName: String
         get() = when {
-            name == group.label || group == StationGroup.AUTRES -> name
+            standalone || name == group.label || group == StationGroup.AUTRES -> name
             else -> "${group.label} $name"
         }
 }
@@ -48,6 +51,7 @@ object Stations {
         Station("fiphiphop", "Hip-Hop", "FIP_HIP_HOP", StationGroup.FIP),
         Station("fipsacrefrancais", "Sacré français", "FIP_SACRE_FRANCAIS", StationGroup.FIP),
         Station("fipcultes", "Cultes", "FIP_CULTES", StationGroup.FIP),
+        Station("franceinterlamusiqueinter", "La musique d'Inter", "FRANCEINTER_LA_MUSIQUE_INTER", StationGroup.FIP, standalone = true),
 
         Station("francemusique", "France Musique", "FRANCEMUSIQUE", StationGroup.FRANCE_MUSIQUE),
         Station("francemusiqueeasyclassique", "Classique Easy", "FRANCEMUSIQUE_CLASSIQUE_EASY", StationGroup.FRANCE_MUSIQUE),
@@ -62,7 +66,6 @@ object Stations {
         Station("francemusiquelabo", "Films", "FRANCEMUSIQUE_LA_BO", StationGroup.FRANCE_MUSIQUE),
         Station("francemusiqueopera", "Opéra", "FRANCEMUSIQUE_OPERA", StationGroup.FRANCE_MUSIQUE),
 
-        Station("franceinterlamusiqueinter", "La musique d'Inter", "FRANCEINTER_LA_MUSIQUE_INTER", StationGroup.AUTRES),
         Station("franceinter", "France Inter", "FRANCEINTER", StationGroup.AUTRES),
         Station("franceinfo", "France Info", "FRANCEINFO", StationGroup.AUTRES),
         Station("franceculture", "France Culture", "FRANCECULTURE", StationGroup.AUTRES),

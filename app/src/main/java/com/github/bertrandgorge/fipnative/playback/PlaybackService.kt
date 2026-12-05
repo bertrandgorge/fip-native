@@ -29,7 +29,16 @@ import com.github.bertrandgorge.fipnative.data.RadioFranceApi
 import com.github.bertrandgorge.fipnative.data.Station
 import com.github.bertrandgorge.fipnative.data.StationGroup
 import com.github.bertrandgorge.fipnative.data.Stations
+import androidx.mediarouter.media.MediaRouteSelector
+import androidx.mediarouter.media.MediaRouter
+import com.google.android.gms.cast.Cast
+import com.google.android.gms.cast.CastDevice
+import com.google.android.gms.cast.CastMediaControlIntent
+import com.google.android.gms.cast.MediaStatus
 import com.google.android.gms.cast.framework.CastContext
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
+import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -39,6 +48,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /**
  * Service de lecture : porte la MediaSession (notification, écran de verrouillage,
@@ -56,13 +68,33 @@ class PlaybackService : MediaLibraryService() {
     private val api = RadioFranceApi(BuildConfig.RADIOFRANCE_TOKEN)
     private val artworkLookup = ArtworkLookup()
     private var metadataJob: Job? = null
+
+    /** Jusqu'à quand la ligne « artiste » affiche le nom de la station après un changement. */
+    private var stationBannerUntil = 0L
+    private var stationBannerJob: Job? = null
+    private var shownInfo: LiveInfo? = null
+    private var shownArtwork: ByteArray? = null
     private var retryJob: Job? = null
     private var retryCount = 0
+    private var castReconnectTimeout: Job? = null
+
+    /** Dernière suspension de session : appareil concerné, état de lecture, heure. */
+    private var lastSuspension: Suspension? = null
+
+    /** Reconnexion automatique en cours après une perte involontaire du Chromecast. */
+    private var autoReconnect: AutoReconnect? = null
+
+    private class Suspension(val deviceId: String?, val deviceName: String?, val wasPlaying: Boolean, val atMs: Long)
+
+    private class AutoReconnect(val deviceId: String, val deviceName: String?, val job: Job) {
+        var selecting = false
+    }
+
+    private val mediaRouter by lazy { MediaRouter.getInstance(this) }
 
     /** Station courante, indépendante du lecteur (survit au passage local ⇄ Cast). */
     private var currentStation: Station = Stations.default
 
-    private val prefs by lazy { getSharedPreferences("player", MODE_PRIVATE) }
 
     private val activePlayer: Player
         get() = (session.player as StationPlayer).wrappedPlayer
@@ -72,7 +104,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        currentStation = Stations.byId(prefs.getString(KEY_STATION, null)) ?: Stations.default
+        StationArtwork.init(this)
+        // On démarre toujours sur Fip ; on navigue ensuite avec suivant / précédent.
+        currentStation = Stations.default
 
         exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(
@@ -113,12 +147,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        cancelAutoReconnect(null)
         scope.cancel()
+        if (castContext != null) mediaRouter.removeCallback(castRouteWatcher)
+        castContext?.sessionManager?.removeSessionManagerListener(castSessionListener, CastSession::class.java)
         castPlayer?.setSessionAvailabilityListener(null)
         castPlayer?.release()
         session.release()
         exoPlayer.release()
-        NowPlayingRepository.update { it.copy(isPlaying = false, isBuffering = false, castDeviceName = null) }
+        NowPlayingRepository.update { it.copy(isPlaying = false, isBuffering = false, castDeviceName = null, isCastReconnecting = false) }
         super.onDestroy()
     }
 
@@ -136,16 +173,240 @@ class PlaybackService : MediaLibraryService() {
         val cast = CastPlayer(context)
         castPlayer = cast
         cast.addListener(PlayerListener(cast))
+        // Les deux rappels sont différés : CastPlayer les appelle avant d'avoir mis à jour
+        // son propre état, et l'état de la session (suspendue ou non) doit être à jour.
         cast.setSessionAvailabilityListener(object : SessionAvailabilityListener {
             override fun onCastSessionAvailable() {
-                switchTo(cast, playWhenReady = true)
+                scope.launch { onCastConnected(cast) }
             }
 
             override fun onCastSessionUnavailable() {
-                switchTo(exoPlayer, playWhenReady = false)
+                // Media3 signale aussi une simple suspension (perte réseau, changement de point
+                // d'accès) comme une indisponibilité : dans ce cas on reste en mode Cast, le
+                // Chromecast continue de jouer et le SDK va tenter de reprendre la session.
+                scope.launch {
+                    if (cast.isCastSessionAvailable) return@launch
+                    if (isCastReconnecting()) publishState() else switchTo(exoPlayer, playWhenReady = false)
+                }
             }
         })
-        if (cast.isCastSessionAvailable) switchTo(cast, playWhenReady = true)
+        context.sessionManager.addSessionManagerListener(castSessionListener, CastSession::class.java)
+        mediaRouter.addCallback(castRouteSelector, castRouteWatcher, 0)
+        if (cast.isCastSessionAvailable) scope.launch { onCastConnected(cast) }
+    }
+
+    /** Suit les suspensions / reprises de session, que CastPlayer ne distingue pas d'une fin. */
+    private val castSessionListener = object : SessionManagerListener<CastSession> {
+        override fun onSessionSuspended(session: CastSession, reason: Int) {
+            Log.i(TAG, "Cast : session suspendue (raison $reason), casting=$isCasting")
+            if (!isCasting) return
+            lastSuspension = Suspension(
+                deviceId = session.castDevice?.deviceId,
+                deviceName = session.castDevice?.friendlyName,
+                wasPlaying = activePlayer.playWhenReady,
+                atMs = System.currentTimeMillis(),
+            )
+            publishState()
+            castReconnectTimeout?.cancel()
+            castReconnectTimeout = scope.launch {
+                delay(CAST_RECONNECT_TIMEOUT_MS)
+                // Toujours injoignable : on abandonne la session (sans arrêter le récepteur,
+                // qu'on ne peut de toute façon pas joindre) et on repasse en local.
+                if (isCastReconnecting()) castContext?.sessionManager?.endCurrentSession(false)
+            }
+        }
+
+        override fun onSessionResuming(session: CastSession, sessionId: String) {
+            Log.i(TAG, "Cast : reprise de la session en cours…")
+            publishState()
+        }
+
+        override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+            Log.i(TAG, "Cast : session reprise (wasSuspended=$wasSuspended)")
+            lastSuspension = null
+        }
+
+        override fun onSessionResumeFailed(session: CastSession, error: Int) {
+            Log.i(TAG, "Cast : échec de la reprise (erreur $error)")
+            onCastLost()
+        }
+
+        override fun onSessionEnding(session: CastSession) {
+            Log.i(TAG, "Cast : fin de session en cours…")
+        }
+
+        override fun onSessionEnded(session: CastSession, error: Int) {
+            Log.i(TAG, "Cast : session terminée (erreur $error)")
+            onCastLost()
+        }
+
+        override fun onSessionStarting(session: CastSession) {
+            Log.i(TAG, "Cast : démarrage d'une session vers ${session.castDevice?.friendlyName}…")
+            // L'utilisateur a choisi lui-même un appareil : on ne force plus la reconnexion.
+            if (autoReconnect?.selecting == false) cancelAutoReconnect("autre appareil choisi")
+        }
+
+        override fun onSessionStarted(session: CastSession, sessionId: String) {
+            Log.i(TAG, "Cast : session démarrée vers ${session.castDevice?.friendlyName}")
+        }
+
+        override fun onSessionStartFailed(session: CastSession, error: Int) {
+            Log.i(TAG, "Cast : échec du démarrage de session (erreur $error)")
+            // La reconnexion automatique réessaiera au prochain passage.
+            autoReconnect?.selecting = false
+        }
+    }
+
+    private fun isCastReconnecting(): Boolean =
+        castContext?.sessionManager?.currentCastSession?.let { it.isSuspended || it.isResuming } == true
+
+    private fun onCastLost() {
+        castReconnectTimeout?.cancel()
+        // Perte involontaire (réseau) si la session avait été suspendue juste avant ; un
+        // « Arrêter la diffusion » volontaire termine la session sans suspension préalable.
+        val suspension = lastSuspension?.takeIf { System.currentTimeMillis() - it.atMs < INVOLUNTARY_LOSS_WINDOW_MS }
+        lastSuspension = null
+        scope.launch {
+            val cast = castPlayer ?: return@launch
+            if (activePlayer === cast && !cast.isCastSessionAvailable) {
+                Log.i(TAG, "Cast perdu : retour au lecteur local")
+                switchTo(exoPlayer, playWhenReady = false)
+            }
+            val deviceId = suspension?.deviceId
+            if (suspension != null && suspension.wasPlaying && deviceId != null) {
+                startAutoReconnect(deviceId, suspension.deviceName)
+            }
+        }
+    }
+
+    // --- Reconnexion automatique ---------------------------------------------------------
+
+    private val castRouteSelector by lazy {
+        MediaRouteSelector.Builder()
+            .addControlCategory(CastMediaControlIntent.categoryForCast(CastMediaControlIntent.DEFAULT_MEDIA_RECEIVER_APPLICATION_ID))
+            .build()
+    }
+
+    /**
+     * Quand le Chromecast disparaît du réseau, Android rebascule la sortie sur le téléphone
+     * avec la raison ROUTE_CHANGED ; un « Arrêter la diffusion » donne STOPPED. On s'en sert
+     * pour repérer une perte involontaire, même sans suspension de session préalable.
+     */
+    private val castRouteWatcher = object : MediaRouter.Callback() {
+        override fun onRouteUnselected(router: MediaRouter, route: MediaRouter.RouteInfo, reason: Int) {
+            Log.i(TAG, "Sortie ${route.name} désélectionnée (raison $reason)")
+            if (reason != MediaRouter.UNSELECT_REASON_ROUTE_CHANGED || !isCasting) return
+            val device = CastDevice.getFromBundle(route.extras) ?: return
+            val now = System.currentTimeMillis()
+            if (lastSuspension?.takeIf { now - it.atMs < INVOLUNTARY_LOSS_WINDOW_MS } != null) return
+            lastSuspension = Suspension(device.deviceId, device.friendlyName, activePlayer.playWhenReady, now)
+        }
+    }
+
+    /**
+     * Après une perte involontaire (wifi coupé, changement de point d'accès), le SDK Cast
+     * abandonne la session dès que l'appareil disparaît du réseau. On surveille son retour
+     * pendant quelques minutes et on s'y reconnecte : [onCastConnected] reprend alors la
+     * lecture en cours sur le Chromecast, ou relance la station s'il s'est arrêté.
+     */
+    private fun startAutoReconnect(deviceId: String, deviceName: String?) {
+        cancelAutoReconnect(null)
+        Log.i(TAG, "Reconnexion auto : surveillance du retour de $deviceName")
+        val job = scope.launch {
+            val deadline = System.currentTimeMillis() + AUTO_RECONNECT_TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
+                delay(AUTO_RECONNECT_POLL_MS)
+                mediaRouter.routes.forEach(::tryAutoReconnect)
+            }
+            cancelAutoReconnect("délai dépassé, $deviceName introuvable")
+        }
+        autoReconnect = AutoReconnect(deviceId, deviceName, job)
+        mediaRouter.addCallback(castRouteSelector, autoReconnectRouteCallback, MediaRouter.CALLBACK_FLAG_REQUEST_DISCOVERY)
+        publishState()
+    }
+
+    private fun cancelAutoReconnect(reason: String?) {
+        val pending = autoReconnect ?: return
+        autoReconnect = null
+        if (reason != null) Log.i(TAG, "Reconnexion auto annulée : $reason")
+        pending.job.cancel()
+        mediaRouter.removeCallback(autoReconnectRouteCallback)
+        publishState()
+    }
+
+    private val autoReconnectRouteCallback = object : MediaRouter.Callback() {
+        override fun onRouteAdded(router: MediaRouter, route: MediaRouter.RouteInfo) = tryAutoReconnect(route)
+        override fun onRouteChanged(router: MediaRouter, route: MediaRouter.RouteInfo) = tryAutoReconnect(route)
+    }
+
+    private fun tryAutoReconnect(route: MediaRouter.RouteInfo) {
+        val pending = autoReconnect ?: return
+        if (pending.selecting || route.isSelected || !route.isEnabled) return
+        if (CastDevice.getFromBundle(route.extras)?.deviceId != pending.deviceId) return
+        Log.i(TAG, "Reconnexion auto : ${route.name} est de retour, reconnexion")
+        pending.selecting = true
+        mediaRouter.selectRoute(route)
+    }
+
+    /**
+     * Session Cast (re)connectée. Si le Chromecast joue déjà une de nos stations (reprise
+     * après une coupure réseau, ou reconnexion à une diffusion restée orpheline), on se
+     * raccroche à sa lecture au lieu de recharger le flux.
+     */
+    private suspend fun onCastConnected(cast: CastPlayer) {
+        castReconnectTimeout?.cancel()
+        if (!cast.isCastSessionAvailable) return
+        cancelAutoReconnect(null)
+        castContext?.sessionManager?.currentCastSession?.let {
+            it.removeCastListener(castVolumeListener)
+            it.addCastListener(castVolumeListener)
+        }
+        if (activePlayer === cast) {
+            // Reprise après suspension : le récepteur n'a jamais cessé de jouer.
+            Log.i(TAG, "Cast reconnecté : lecture conservée")
+            (session.player as? StationPlayer)?.onRemoteVolumeChanged()
+            publishState()
+            return
+        }
+        val client = castContext?.sessionManager?.currentCastSession?.remoteMediaClient
+        val remoteStation = client?.let { awaitRemotePlayingStation(it) }
+        if (activePlayer === cast || !cast.isCastSessionAvailable) return
+        if (remoteStation == null) {
+            Log.i(TAG, "Cast connecté : chargement de ${currentStation.id}")
+            switchTo(cast, playWhenReady = true)
+            return
+        }
+        Log.i(TAG, "Cast connecté : le Chromecast joue déjà ${remoteStation.id}, on s'y raccroche")
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        currentStation = remoteStation
+        session.player = stationPlayer(cast)
+        publishState()
+        refreshMetadata()
+    }
+
+    /** Station que le récepteur est en train de jouer, ou `null` (rien, ou autre chose). */
+    private suspend fun awaitRemotePlayingStation(client: RemoteMediaClient): Station? {
+        if (client.mediaStatus == null) {
+            withTimeoutOrNull(REMOTE_STATUS_TIMEOUT_MS) {
+                suspendCancellableCoroutine { cont ->
+                    val callback = object : RemoteMediaClient.Callback() {
+                        override fun onStatusUpdated() {
+                            client.unregisterCallback(this)
+                            if (cont.isActive) cont.resume(Unit)
+                        }
+                    }
+                    client.registerCallback(callback)
+                    cont.invokeOnCancellation { client.unregisterCallback(callback) }
+                    client.requestStatus()
+                }
+            }
+        }
+        val status = client.mediaStatus ?: return null
+        val active = status.playerState == MediaStatus.PLAYER_STATE_PLAYING ||
+            status.playerState == MediaStatus.PLAYER_STATE_BUFFERING
+        // Media3 utilise le mediaId (= identifiant de station) comme contentId côté Cast.
+        return if (active) Stations.byId(status.mediaInfo?.contentId) else null
     }
 
     private fun switchTo(target: Player, playWhenReady: Boolean) {
@@ -162,10 +423,22 @@ class PlaybackService : MediaLibraryService() {
         )
         target.playWhenReady = playWhenReady
         target.prepare()
-        session.player = StationPlayer(target)
+        session.player = stationPlayer(target)
 
         publishState()
         refreshMetadata()
+    }
+
+    /** En Cast, le lecteur exposé à la session pilote aussi le volume du Chromecast. */
+    private fun stationPlayer(target: Player): StationPlayer =
+        if (target === castPlayer) StationPlayer(target) { castContext?.sessionManager?.currentCastSession }
+        else StationPlayer(target)
+
+    /** Volume changé sur le Chromecast : on le répercute (curseur de volume système). */
+    private val castVolumeListener = object : Cast.Listener() {
+        override fun onVolumeChanged() {
+            (session.player as? StationPlayer)?.onRemoteVolumeChanged()
+        }
     }
 
     // --- État & métadonnées -----------------------------------------------------------------
@@ -177,11 +450,14 @@ class PlaybackService : MediaLibraryService() {
             val station = Stations.byId(owner.currentMediaItem?.mediaId)
             if (station != null && station != currentStation) {
                 currentStation = station
-                prefs.edit().putString(KEY_STATION, station.id).apply()
-                refreshMetadata()
+                refreshMetadata(announceStation = true)
             } else if (events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && owner.playWhenReady) {
                 // Reprise après une pause : on relance le suivi des titres.
                 if (metadataJob?.isActive != true) refreshMetadata()
+            }
+            if (owner === exoPlayer && events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED) && owner.playWhenReady) {
+                // L'utilisateur a relancé la lecture sur le téléphone : on ne récupère plus le Cast.
+                cancelAutoReconnect("lecture locale relancée")
             }
             if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && owner.playbackState == Player.STATE_READY) {
                 retryCount = 0
@@ -208,12 +484,15 @@ class PlaybackService : MediaLibraryService() {
     private fun publishState() {
         val player = activePlayer
         val deviceName = if (isCasting) castContext?.sessionManager?.currentCastSession?.castDevice?.friendlyName else null
+        val pendingReconnect = autoReconnect
+        val reconnecting = (isCasting && isCastReconnecting()) || pendingReconnect != null
         NowPlayingRepository.update {
             it.copy(
                 station = currentStation,
                 isPlaying = player.playWhenReady && player.playerError == null,
                 isBuffering = player.playWhenReady && player.playbackState == Player.STATE_BUFFERING,
-                castDeviceName = deviceName,
+                castDeviceName = deviceName ?: pendingReconnect?.deviceName,
+                isCastReconnecting = reconnecting,
             )
         }
     }
@@ -222,9 +501,19 @@ class PlaybackService : MediaLibraryService() {
      * Interroge l'API Radio France pour la station courante, puis de nouveau à la fin
      * prévue du morceau (ou toutes les 30 s), tant que la lecture est demandée.
      */
-    private fun refreshMetadata() {
+    private fun refreshMetadata(announceStation: Boolean = false) {
         metadataJob?.cancel()
         val station = currentStation
+        if (announceStation) {
+            // Pendant quelques secondes, la ligne « artiste » affiche la station (Android Auto,
+            // Bluetooth, notification), puis repasse à l'artiste du morceau.
+            stationBannerUntil = System.currentTimeMillis() + STATION_BANNER_MS
+            stationBannerJob?.cancel()
+            stationBannerJob = scope.launch {
+                delay(STATION_BANNER_MS)
+                applyInfo(station, shownInfo, shownArtwork)
+            }
+        }
         applyInfo(station, null, null)
         if (!api.isConfigured) return
 
@@ -255,6 +544,8 @@ class PlaybackService : MediaLibraryService() {
 
     private fun applyInfo(station: Station, info: LiveInfo?, artwork: ByteArray?) {
         if (station != currentStation) return
+        shownInfo = info
+        shownArtwork = artwork
         val bitmap = artwork?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
         NowPlayingRepository.update {
             it.copy(
@@ -276,7 +567,8 @@ class PlaybackService : MediaLibraryService() {
         val index = player.currentMediaItemIndex
         val current = player.currentMediaItem ?: return
         if (current.mediaId != station.id) return
-        player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(station.metadata(info, artwork)).build())
+        val showStation = System.currentTimeMillis() < stationBannerUntil
+        player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(station.metadata(info, artwork, showStation)).build())
     }
 
     // --- Navigation (Android Auto) et résolution des éléments --------------------------------
@@ -288,6 +580,26 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+
+        /**
+         * Le contrôleur « notification » définit ce qu'expose la session système (Android Auto,
+         * Bluetooth, écran de verrouillage). On lui retire l'accès à la playlist : la session
+         * ne publie plus de file d'attente et Android Auto masque son bouton. Suivant /
+         * précédent restent disponibles ; l'appli elle-même garde l'accès complet.
+         */
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val result = super.onConnect(session, controller)
+            if (!result.isAccepted || !session.isMediaNotificationController(controller)) return result
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(result.availableSessionCommands)
+                .setAvailablePlayerCommands(
+                    result.availablePlayerCommands.buildUpon().remove(Player.COMMAND_GET_TIMELINE).build()
+                )
+                .build()
+        }
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -360,9 +672,14 @@ class PlaybackService : MediaLibraryService() {
 
     private companion object {
         const val TAG = "PlaybackService"
-        const val KEY_STATION = "station"
         const val DEFAULT_POLL_MS = 30_000L
         const val MIN_POLL_MS = 10_000L
         const val MAX_RETRIES = 5
+        const val CAST_RECONNECT_TIMEOUT_MS = 2 * 60_000L
+        const val INVOLUNTARY_LOSS_WINDOW_MS = 30_000L
+        const val STATION_BANNER_MS = 5_000L
+        const val AUTO_RECONNECT_TIMEOUT_MS = 3 * 60_000L
+        const val AUTO_RECONNECT_POLL_MS = 5_000L
+        const val REMOTE_STATUS_TIMEOUT_MS = 2_000L
     }
 }

@@ -17,6 +17,8 @@ data class NowPlaying(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val castDeviceName: String? = null,
+    /** Connexion au Chromecast perdue, le SDK tente de la rétablir (le récepteur joue toujours). */
+    val isCastReconnecting: Boolean = false,
 ) {
     val albumLine: String?
         get() = listOfNotNull(album, year?.toString()).joinToString(" · ").ifBlank { null }
