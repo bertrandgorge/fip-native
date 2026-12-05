@@ -6,15 +6,29 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Le token de l'API Radio France (https://developers.radiofrance.fr) est lu dans
-// local.properties (non versionné) : radiofrance.token=xxxxxxxx-xxxx-...
+// Secrets lus dans local.properties (non versionné) en local, et dans les variables
+// d'environnement en CI (GitHub Actions, alimentées par les secrets du dépôt).
+// Jamais dans le dépôt.
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val radioFranceToken: String = localProps.getProperty("radiofrance.token")
+
+fun secret(localKey: String, envKey: String): String? =
+    localProps.getProperty(localKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+// Token de l'API Radio France (https://developers.radiofrance.fr) : radiofrance.token=xxxxxxxx-...
+val radioFranceToken: String = secret("radiofrance.token", "RADIOFRANCE_TOKEN")
     ?: providers.gradleProperty("radiofrance.token").orNull
     ?: ""
+
+// Clé de signature de production (voir .github/workflows/release.yml).
+val releaseStoreFile = secret("release.storeFile", "RELEASE_STORE_FILE")
+val releaseStorePassword = secret("release.storePassword", "RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = secret("release.keyAlias", "RELEASE_KEY_ALIAS") ?: "fip"
+val releaseKeyPassword = secret("release.keyPassword", "RELEASE_KEY_PASSWORD") ?: releaseStorePassword
+val isCi = System.getenv("CI") == "true"
 
 android {
     namespace = "com.github.bertrandgorge.fipnative"
@@ -24,9 +38,21 @@ android {
         applicationId = "com.github.bertrandgorge.fipnative"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // En CI, numéro de build et nom de version viennent du workflow (tag vX.Y.Z).
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME")?.removePrefix("v") ?: "0.1.0"
         buildConfigField("String", "RADIOFRANCE_TOKEN", "\"$radioFranceToken\"")
+    }
+
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -34,10 +60,13 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Appli installée à la main (hors Play Store) : on signe avec la clé de debug, ce qui
-            // permet de passer d'un build debug à un build release sans désinstaller.
-            // À remplacer par une vraie clé de release avant toute publication.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                releaseStoreFile != null -> signingConfigs.getByName("release")
+                // En CI, pas de repli : un APK mal signé ne pourrait pas mettre à jour l'appli.
+                isCi -> error("Clé de signature absente : définir les secrets RELEASE_* du dépôt.")
+                // En local sans clé configurée : clé de debug, pour pouvoir tester un build release.
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
