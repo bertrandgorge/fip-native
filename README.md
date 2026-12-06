@@ -17,7 +17,12 @@ Une app Android native et minimaliste pour écouter **Fip, France Musique et les
 
 ## Pourquoi cette app ?
 
-Ce projet est la version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) ([version web en ligne](https://bertrandgorge.github.io/fip/)). La web app ne fonctionne pas dans Android Auto, et les boutons suivant/précédent du casque ou du volant ne peuvent pas la piloter. L'app native lève ces deux limites.
+Ce projet est la version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) ([version web en ligne](https://bertrandgorge.github.io/fip/)). La version web, sans installation, fonctionne sur téléphone comme sur ordinateur, avec le Chromecast et les boutons suivant/précédent d'un casque Bluetooth.
+
+La différence principale, c'est **Android Auto** : une page web ne peut pas s'y intégrer. L'app native ajoute aussi :
+- la **pochette de l'album** ;
+- l'**historique des titres passés** ;
+- un **Chromecast plus fiable** : réglage du volume avec les touches du téléphone et reconnexion automatique après une micro-coupure du wifi.
 
 ## Installer
 
