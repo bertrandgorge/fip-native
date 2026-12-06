@@ -1,60 +1,107 @@
 # fip-native
 
-Une app Android native, minimaliste, pour écouter Fip, France Musique et France Inter. Elle est compatible Android Auto.
+Une app Android native et minimaliste pour écouter **Fip, France Musique et les radios de Radio France**, sur le téléphone, en Bluetooth, sur Chromecast et dans **Android Auto**.
 
-Version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) ([version web en ligne](https://bertrandgorge.github.io/fip/)) : elle lève la limite de la web app avec Android Auto et avec les boutons suivant/précédent.
+<table>
+  <tr>
+    <td align="center" valign="top" width="28%">
+      <img src="docs/images/telephone.png" alt="L'application sur un téléphone : morceau en cours et boutons des stations"><br>
+      <sub>Sur le téléphone</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="docs/images/android-auto.jpg" alt="L'application dans Android Auto : titre, artiste, pochette et boutons de lecture"><br>
+      <sub>Dans Android Auto</sub>
+    </td>
+  </tr>
+</table>
 
-**Présentation et installation (avec Obtainium) : https://bertrandgorge.github.io/fip-native/**
+## Pourquoi cette app ?
 
-![Fip dans Android Auto](docs/images/android-auto.jpg)
+Ce projet est la version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) ([version web en ligne](https://bertrandgorge.github.io/fip/)). La web app ne fonctionne pas dans Android Auto, et les boutons suivant/précédent du casque ou du volant ne peuvent pas la piloter. L'app native lève ces deux limites.
 
-## Fonctionnalités
+## Installer
 
-- **Stations** : Fip et ses webradios, France Musique et ses webradios, La musique d'Inter, France Inter, France Info et France Culture (`data/Stations.kt`). Lecture en local du flux HLS hifi.
-- **Suivant / précédent** (Bluetooth, casque, volant, notification, Android Auto) : ces boutons passent d'une station à l'autre en boucle (`playback/StationPlayer.kt`).
-- **Chromecast** : bouton Cast à droite des boutons de lecture. L'app envoie le flux AAC Icecast au récepteur multimédia par défaut de Google. Les touches de volume du téléphone règlent le Chromecast, et l'app se reconnecte seule après une coupure wifi.
-- **Titre en cours** via l'[API GraphQL Radio France](https://developers.radiofrance.fr/doc). Le titre est redemandé à la fin prévue du morceau, ou toutes les 30 s. Sur les radios parlées, l'app affiche l'émission en cours.
-- **Titres passés** : bouton horloge à gauche de « précédent ». La requête `grid` de l'API est limitée à 24 h et 100 éléments par appel : l'app interroge des tranches de 4 h en parallèle et redécoupe celles qui atteignent la limite (`data/RadioFranceApi.kt`). Chaque titre propose une recherche YouTube Music, Spotify, Deezer ou Apple Music (`ui/HistorySheet.kt`).
-- **Pochette** : l'API Radio France n'en fournit pas. L'app la cherche dans l'API publique iTunes Search, sans clé.
-- **Écran de verrouillage, notification, Bluetooth (AVRCP)** : titre, artiste et pochette, via la MediaSession Media3.
-- **Économiseur d'écran** (DreamService) : affiche l'heure, la station, le titre et la pochette. Le bloc se déplace toutes les minutes.
-- **Android Auto** : arborescence Fip / France Musique / Radio France, lecture et suivant/précédent.
+L'app n'est pas sur le Play Store. Elle s'installe avec [Obtainium](https://obtainium.imranr.dev/), qui suit les releases GitHub du dépôt et propose les mises à jour.
 
-## Configuration
+👉 **Présentation et instructions d'installation : https://bertrandgorge.github.io/fip-native/**
 
-Il faut un token pour l'API Radio France : on le demande sur https://developers.radiofrance.fr. Mettez-le dans `local.properties`, à la racine (ce fichier n'est pas versionné) :
+## Ce que fait l'app
 
-```properties
-radiofrance.token=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+**Écouter**
+- **Stations** : Fip et ses webradios, France Musique et ses webradios, La musique d'Inter, France Inter, France Info et France Culture. Un bouton par station sur l'écran principal. L'app lit le flux HLS en qualité hifi.
+- **Suivant / précédent** : sur le casque, le volant, la notification ou dans Android Auto, ces boutons passent d'une station à l'autre, en boucle.
+- **Chromecast** : bouton Cast à droite des boutons de lecture. Les touches de volume du téléphone règlent le Chromecast, et l'app se reconnecte seule après une coupure wifi.
+
+**Savoir ce qui passe**
+- **Titre en cours** : titre, artiste, album et année, mis à jour à la fin du morceau. Sur les radios parlées, l'app affiche l'émission en cours.
+- **Pochette** : récupérée automatiquement.
+- **Titres passés** : bouton horloge à gauche de « précédent ». Pour chaque titre, un lien lance la recherche dans YouTube Music, Spotify, Deezer ou Apple Music.
+
+**Partout dans Android**
+- **Écran de verrouillage, notification, Bluetooth** : titre, artiste et pochette.
+- **Android Auto** : stations rangées en Fip / France Musique / Radio France, lecture et suivant/précédent.
+- **Économiseur d'écran** : pendant la charge, affiche l'heure, la station, le titre et la pochette.
+
+---
+
+## Développement
+
+### Prérequis
+
+- Android Studio, JDK 17 et SDK Android 35.
+- Un token pour l'[API Radio France](https://developers.radiofrance.fr), à demander sur le site développeurs. Mettez-le dans `local.properties` à la racine (ce fichier n'est pas versionné) :
+
+  ```properties
+  radiofrance.token=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+  ```
+
+  Sans token, la lecture fonctionne, mais l'app n'affiche que le nom de la station.
+
+### Compiler
+
+Ouvrez le dossier dans Android Studio, ou en ligne de commande :
+
+```sh
+./gradlew assembleDebug        # gradlew.bat assembleDebug sous Windows
 ```
 
-Sans token, la lecture fonctionne, mais l'app n'affiche que le nom de la station.
+### Tester
 
-## Compilation
-
-Ouvrez le dossier dans Android Studio. Le JDK 17 et le SDK 35 sont nécessaires.
-En ligne de commande : `./gradlew assembleDebug` (ou `gradlew.bat assembleDebug` sous Windows).
-
-## Tester
-
-- **Android Auto** : sur le téléphone, ouvrez Android Auto › Paramètres. Touchez « Version » plusieurs fois pour activer le mode développeur. Ensuite, dans le menu ⋮ › Paramètres développeur, cochez « Sources inconnues ». Pour tester sans voiture, utilisez le [Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu).
+- **Android Auto** : sur le téléphone, ouvrez Android Auto › Paramètres et touchez « Version » plusieurs fois pour activer le mode développeur. Dans le menu ⋮ › Paramètres développeur, cochez « Sources inconnues ». Pour tester sans voiture, utilisez le [Desktop Head Unit](https://developer.android.com/training/cars/testing/dhu).
 - **Économiseur d'écran** : Paramètres › Affichage › Économiseur d'écran › « Fip – titre en cours ». Il s'affiche pendant la charge.
 
-## Publier une version
+### Architecture
 
-Pousser un tag `vX.Y.Z` (`git tag v0.3.0 && git push origin v0.3.0`) : le workflow `.github/workflows/release.yml` compile l'APK signé et le publie dans une release GitHub, que suit Obtainium. Secrets nécessaires dans le dépôt : `RADIOFRANCE_TOKEN`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`.
-
-Le site de présentation est dans `docs/` (GitHub Pages, branche `main`, dossier `/docs`).
-
-## Architecture
+Le code est dans `app/src/main/java/com/github/bertrandgorge/fipnative/` :
 
 ```
 data/      Stations, client API Radio France, recherche de pochette, état partagé (NowPlayingRepository)
 playback/  PlaybackService (MediaLibraryService Media3 : ExoPlayer ⇄ CastPlayer, Android Auto),
-           StationPlayer (next/prev = changement de station), CastOptionsProvider
-ui/        Écran Compose
-dream/     Économiseur d'écran
+           StationPlayer (suivant/précédent = changement de station), CastOptionsProvider
+ui/        Écrans Compose (écran principal, titres passés)
+dream/     Économiseur d'écran (DreamService)
 ```
+
+Quelques choix techniques :
+
+- **Liste des stations** : `data/Stations.kt`.
+- **Titre en cours** : [API GraphQL Radio France](https://developers.radiofrance.fr/doc). L'app redemande le titre à la fin prévue du morceau, ou toutes les 30 s.
+- **Titres passés** : la requête `grid` de l'API est limitée à 24 h et 100 éléments par appel. L'app interroge donc des tranches de 4 h en parallèle et redécoupe celles qui atteignent la limite (`data/RadioFranceApi.kt`, `ui/HistorySheet.kt`).
+- **Pochettes** : l'API Radio France n'en fournit pas. L'app les cherche dans l'API publique iTunes Search, sans clé.
+- **Chromecast** : l'app envoie le flux AAC Icecast au récepteur multimédia par défaut de Google.
+- **Notification, écran de verrouillage, Bluetooth (AVRCP), Android Auto** : tout passe par la MediaSession Media3 du `PlaybackService`.
+
+### Publier une version
+
+Poussez un tag `vX.Y.Z` :
+
+```sh
+git tag v0.3.0 && git push origin v0.3.0
+```
+
+Le workflow `.github/workflows/release.yml` compile l'APK signé et le publie dans une release GitHub, que suit Obtainium. Le dépôt a besoin de ces secrets : `RADIOFRANCE_TOKEN`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`.
+
+Le site de présentation est dans `docs/` (GitHub Pages, branche `main`, dossier `/docs`).
 
 ## Limites connues
 
