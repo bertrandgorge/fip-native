@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fip pour Android – Fip, France Musique et Radio France, avec Android Auto et Chromecast</title>
+  <meta name="description" content="Une application Android minimaliste pour écouter Fip, France Musique et les radios de Radio France, compatible Android Auto et Chromecast.">
+  <link rel="icon" href="images/fip.png">
+  <style>
+    :root {
+      --fip: #e2007a;
+      --fip-dark: #b00060;
+      --bg: #1c1c1e;
+      --surface: #2a2a2d;
+      --text: #f2f2f4;
+      --muted: #a0a0a6;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: #ff5cad; }
+    main, header .inner, footer { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+
+    header { background: linear-gradient(160deg, var(--fip) 0%, var(--fip-dark) 100%); padding: 48px 0 56px; }
+    header .inner { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+    header img { width: 112px; height: 112px; border-radius: 22px; box-shadow: 0 8px 24px rgba(0,0,0,.3); }
+    header h1 { margin: 0 0 6px; font-size: 2.4rem; line-height: 1.15; }
+    header p { margin: 0; font-size: 1.15rem; max-width: 560px; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
+    .btn {
+      display: inline-block; padding: 11px 20px; border-radius: 10px; font-weight: 600;
+      text-decoration: none; color: var(--fip-dark); background: #fff;
+    }
+    .btn.secondary { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.5); }
+
+    nav { position: sticky; top: 0; background: rgba(28,28,30,.95); backdrop-filter: blur(6px); border-bottom: 1px solid #333; z-index: 1; }
+    nav ul { max-width: 960px; margin: 0 auto; padding: 10px 20px; list-style: none; display: flex; gap: 20px; flex-wrap: wrap; }
+    nav a { color: var(--muted); text-decoration: none; font-weight: 500; }
+    nav a:hover { color: var(--text); }
+
+    section { padding: 40px 0 8px; }
+    h2 { font-size: 1.7rem; margin: 0 0 18px; }
+    h2::before { content: ""; display: inline-block; width: 6px; height: 1.1em; background: var(--fip); border-radius: 3px; margin-right: 10px; vertical-align: -3px; }
+    h3 { margin: 28px 0 10px; font-size: 1.2rem; }
+
+    .screens { display: grid; grid-template-columns: 1fr 2.2fr; gap: 20px; align-items: start; }
+    .screens figure { margin: 0; }
+    .screens img { width: 100%; border-radius: var(--radius); border: 1px solid #3a3a3e; display: block; }
+    .screens figcaption { color: var(--muted); font-size: .9rem; margin-top: 6px; text-align: center; }
+
+    .features { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: var(--surface); border-radius: var(--radius); padding: 16px 18px; }
+    .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .card p { margin: 0; color: #d6d6da; font-size: .97rem; }
+
+    .stations { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0 0; padding: 0; list-style: none; }
+    .stations li { padding: 4px 11px; border-radius: 8px; font-size: .9rem; color: #fff; }
+    .s-fip { background: #e2007a; } .s-fm { background: #a90042; } .s-inter { background: #e20134; }
+    .s-info { background: #ffc300; color: #181b1f !important; } .s-culture { background: #722a80; }
+
+    ol.steps { padding-left: 0; list-style: none; counter-reset: step; }
+    ol.steps > li { counter-increment: step; position: relative; padding: 0 0 18px 48px; }
+    ol.steps > li::before {
+      content: counter(step); position: absolute; left: 0; top: 0; width: 32px; height: 32px; border-radius: 50%;
+      background: var(--fip); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    }
+    .menu { font-family: inherit; background: #3a3a3e; padding: 1px 7px; border-radius: 5px; white-space: nowrap; }
+    code { background: #333337; padding: 1px 6px; border-radius: 5px; font-size: .92em; }
+    .note { background: var(--surface); border-left: 4px solid var(--fip); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+    .note.warn { border-left-color: #ffc300; }
+    table { border-collapse: collapse; width: 100%; margin: 10px 0; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #3a3a3e; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    details { background: var(--surface); border-radius: var(--radius); padding: 12px 16px; margin: 10px 0; }
+    summary { cursor: pointer; font-weight: 600; }
+
+    footer { color: var(--muted); font-size: .9rem; padding: 40px 20px 50px; border-top: 1px solid #333; margin-top: 40px; }
+
+    @media (max-width: 640px) {
+      header h1 { font-size: 1.9rem; }
+      .screens { grid-template-columns: 1fr; }
+      .screens figure:first-child { max-width: 300px; margin: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="inner">
+    <img src="images/fip.png" alt="Logo Fip">
+    <div>
+      <h1>Fip pour Android</h1>
+      <p>Une application minimaliste pour écouter Fip, France Musique et les radios de Radio France, compatible <strong>Android Auto</strong> et <strong>Chromecast</strong>.</p>
+      <div class="buttons">
+        <a class="btn" href="#installation">Installer</a>
+        <a class="btn secondary" href="https://github.com/bertrandgorge/fip-native/releases/latest">Télécharger l'APK</a>
+        <a class="btn secondary" href="https://github.com/bertrandgorge/fip-native">Code source</a>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav>
+  <ul>
+    <li><a href="#apercu">Aperçu</a></li>
+    <li><a href="#fonctionnalites">Fonctionnalités</a></li>
+    <li><a href="#installation">Installation</a></li>
+    <li><a href="#android-auto">Android Auto</a></li>
+    <li><a href="#utilisation">Utilisation</a></li>
+    <li><a href="#version-web">Version web</a></li>
+  </ul>
+</nav>
+
+<main>
+
+  <section id="apercu">
+    <h2>Aperçu</h2>
+    <div class="screens">
+      <figure>
+        <img src="images/telephone.png" alt="L'application sur un téléphone : morceau en cours et boutons des stations" loading="lazy">
+        <figcaption>Sur le téléphone</figcaption>
+      </figure>
+      <figure>
+        <img src="images/android-auto.jpg" alt="L'application dans Android Auto : titre, artiste, pochette et boutons de lecture" loading="lazy">
+        <figcaption>Dans Android Auto</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="fonctionnalites">
+    <h2>Fonctionnalités</h2>
+
+    <div class="features">
+      <div class="card">
+        <h3>📻 29 stations</h3>
+        <p>Toutes les webradios Fip et France Musique, La musique d'Inter, France Inter, France Info et France Culture, en qualité haute définition. Chaque station a ses couleurs et son logo.</p>
+      </div>
+      <div class="card">
+        <h3>⏭️ Suivant / précédent = changer de station</h3>
+        <p>Depuis l'appli, la notification, un casque ou une enceinte Bluetooth, les commandes au volant ou Android Auto : on passe d'une station à l'autre, en boucle.</p>
+      </div>
+      <div class="card">
+        <h3>🎵 Titre en cours et pochette</h3>
+        <p>Titre, artiste, album et année du morceau, mis à jour automatiquement. Sur les radios parlées, l'émission en cours. La pochette est retrouvée automatiquement ; à défaut, le logo de la station s'affiche.</p>
+      </div>
+      <div class="card">
+        <h3>🚗 Android Auto</h3>
+        <p>Les stations sont rangées par dossier (Fip, France Musique, Radio France). Au changement de station, son nom s'affiche quelques secondes, puis l'artiste du morceau.</p>
+      </div>
+      <div class="card">
+        <h3>📺 Chromecast</h3>
+        <p>Diffusion sur une enceinte ou une TV Chromecast. Les touches de volume du téléphone règlent le volume du Chromecast. Après une coupure wifi, l'appli se reconnecte toute seule et reprend la lecture en cours, sans la redémarrer.</p>
+      </div>
+      <div class="card">
+        <h3>🔒 Écran de verrouillage et Bluetooth</h3>
+        <p>Titre, artiste et pochette dans la notification, sur l'écran de verrouillage et sur l'écran de l'autoradio Bluetooth.</p>
+      </div>
+      <div class="card">
+        <h3>🌙 Économiseur d'écran</h3>
+        <p>Pendant la charge, le téléphone peut afficher l'heure, la station, le titre et la pochette en grand. Un réveil-radio sur la table de nuit.</p>
+      </div>
+      <div class="card">
+        <h3>🪶 Léger et sans pub</h3>
+        <p>Moins de 4 Mo, pas de compte, pas de publicité, pas de pistage. L'appli démarre toujours sur Fip.</p>
+      </div>
+    </div>
+
+    <h3>Les stations</h3>
+    <ul class="stations">
+      <li class="s-fip">Fip</li><li class="s-fip">Rock</li><li class="s-fip">Jazz</li><li class="s-fip">Groove</li>
+      <li class="s-fip">Pop</li><li class="s-fip">Electro</li><li class="s-fip">Monde</li><li class="s-fip">Reggae</li>
+      <li class="s-fip">Nouveautés</li><li class="s-fip">Métal</li><li class="s-fip">Hip-Hop</li><li class="s-fip">Sacré français</li>
+      <li class="s-fip">Cultes</li><li class="s-inter">La musique d'Inter</li>
+      <li class="s-fm">France Musique</li><li class="s-fm">Classique Easy</li><li class="s-fm">Classique Love</li>
+      <li class="s-fm">Piano Zen</li><li class="s-fm">Baroque</li><li class="s-fm">Classique Plus</li><li class="s-fm">Concerts</li>
+      <li class="s-fm">Jazz</li><li class="s-fm">Contemporaine</li><li class="s-fm">Musiques du Monde</li><li class="s-fm">Films</li>
+      <li class="s-fm">Opéra</li>
+      <li class="s-inter">France Inter</li><li class="s-info">France Info</li><li class="s-culture">France Culture</li>
+    </ul>
+  </section>
+
+  <section id="installation">
+    <h2>Installation</h2>
+
+    <p>L'appli n'est pas sur le Play Store. Elle s'installe à partir des versions publiées sur GitHub. Il faut un téléphone sous <strong>Android 8 ou plus récent</strong> ; le Chromecast nécessite en plus les services Google Play, présents sur la plupart des téléphones.</p>
+
+    <div class="note">
+      <strong>Méthode conseillée : Obtainium.</strong> <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> est une petite appli libre qui installe des applis directement depuis GitHub et vous prévient de leurs mises à jour, comme un magasin d'applis. Sans lui, il faudrait retélécharger l'APK à la main à chaque nouvelle version.
+    </div>
+
+    <h3>1. Installer Obtainium</h3>
+    <ol class="steps">
+      <li>Sur le téléphone, ouvrez la <a href="https://github.com/ImranR98/Obtainium/releases/latest">dernière version d'Obtainium</a>, dépliez « Assets » et téléchargez <code>app-arm64-v8a-release.apk</code>. C'est le bon fichier pour presque tous les téléphones récents. En cas de doute, prenez <code>app-release.apk</code>, plus gros mais universel.
+        <br>Obtainium est aussi disponible sur <a href="https://f-droid.org/packages/dev.imranr.obtainium.fdroid/">F-Droid</a>.</li>
+      <li>Ouvrez le fichier téléchargé, depuis la notification ou l'appli <span class="menu">Fichiers</span> › <span class="menu">Téléchargements</span>.</li>
+      <li>Android affiche « Pour votre sécurité, votre téléphone n'est pas autorisé à installer des applis inconnues provenant de cette source ». Touchez <span class="menu">Paramètres</span>, activez <span class="menu">Autoriser depuis cette source</span>, puis revenez en arrière.</li>
+      <li>Touchez <span class="menu">Installer</span>. Si Play Protect affiche un avertissement, touchez <span class="menu">Plus d'infos</span> › <span class="menu">Installer quand même</span>.</li>
+      <li>Ouvrez Obtainium et acceptez l'autorisation d'envoyer des <strong>notifications</strong> : c'est ainsi qu'il vous préviendra des mises à jour.</li>
+    </ol>
+
+    <h3>2. Installer Fip avec Obtainium</h3>
+    <ol class="steps">
+      <li>Dans Obtainium, touchez <span class="menu">Ajouter une appli</span>, en bas de l'écran.</li>
+      <li>Dans le champ « URL source de l'appli », collez :<br><code>https://github.com/bertrandgorge/fip-native</code></li>
+      <li>Touchez <span class="menu">Ajouter</span>. Obtainium trouve la dernière version de Fip.</li>
+      <li>Touchez <span class="menu">Installer</span>. La première fois, Android demande d'autoriser Obtainium à installer des applis : comme pour Obtainium, touchez <span class="menu">Paramètres</span>, activez <span class="menu">Autoriser depuis cette source</span>, revenez et confirmez l'installation.</li>
+      <li>Ouvrez Fip et acceptez l'autorisation d'envoyer des <strong>notifications</strong>. Sans elle, les commandes de lecture n'apparaissent ni dans la notification ni sur l'écran de verrouillage.</li>
+    </ol>
+    <p>Ensuite, Obtainium vérifie régulièrement s'il y a une nouvelle version et vous propose la mise à jour. Pour vérifier à la main, tirez l'écran vers le bas dans Obtainium.</p>
+
+    <details>
+      <summary>Installer sans Obtainium (APK seul)</summary>
+      <ol class="steps" style="margin-top:14px">
+        <li>Sur le téléphone, ouvrez la <a href="https://github.com/bertrandgorge/fip-native/releases/latest">dernière version de Fip</a> et téléchargez <code>fip-vX.Y.Z.apk</code>.</li>
+        <li>Ouvrez le fichier, autorisez votre navigateur à installer des applis inconnues si Android le demande, puis touchez <span class="menu">Installer</span>.</li>
+        <li>Pour mettre à jour, recommencez avec la nouvelle version : elle s'installe par-dessus l'ancienne.</li>
+      </ol>
+    </details>
+
+    <details>
+      <summary>Récapitulatif des autorisations</summary>
+      <table>
+        <tr><th>Autorisation</th><th>Où</th><th>Pourquoi</th></tr>
+        <tr><td>Installer des applis inconnues</td><td>Navigateur (pour Obtainium), puis Obtainium (pour Fip)</td><td>Installer des applis qui ne viennent pas du Play Store</td></tr>
+        <tr><td>Notifications</td><td>Fip</td><td>Commandes de lecture dans la notification et sur l'écran de verrouillage</td></tr>
+        <tr><td>Notifications</td><td>Obtainium</td><td>Être prévenu des mises à jour</td></tr>
+        <tr><td>Sources inconnues</td><td>Paramètres développeur d'Android Auto</td><td>Afficher Fip dans la voiture (voir ci-dessous)</td></tr>
+      </table>
+      <p>Fip n'a besoin d'aucune autre autorisation : ni localisation, ni micro, ni contacts. Elle utilise Internet pour la radio et les informations sur les titres.</p>
+    </details>
+  </section>
+
+  <section id="android-auto">
+    <h2>Android Auto</h2>
+    <p>Android Auto n'affiche par défaut que les applis installées depuis le Play Store. Pour que Fip apparaisse dans la voiture, il faut l'autoriser une fois :</p>
+    <ol class="steps">
+      <li>Ouvrez les réglages d'Android Auto : <span class="menu">Paramètres</span> › <span class="menu">Appareils connectés</span> › <span class="menu">Android Auto</span>. Sur certains téléphones, c'est directement l'appli Android Auto, ou une recherche « Android Auto » dans les paramètres.</li>
+      <li>Descendez tout en bas jusqu'à <span class="menu">Version</span> et touchez-la une dizaine de fois, jusqu'à ce qu'Android Auto propose d'activer les paramètres pour les développeurs. Acceptez.</li>
+      <li>Touchez le menu <span class="menu">⋮</span> en haut à droite, puis <span class="menu">Paramètres pour les développeurs</span>.</li>
+      <li>Cochez <span class="menu">Sources inconnues</span>.</li>
+      <li>Branchez le téléphone dans la voiture, ou rebranchez-le s'il l'était déjà. Fip apparaît dans le lanceur d'applis d'Android Auto.</li>
+    </ol>
+    <div class="note warn">
+      Si vous désinstallez puis réinstallez Fip, vérifiez que <span class="menu">Sources inconnues</span> est toujours coché.
+    </div>
+  </section>
+
+  <section id="utilisation">
+    <h2>Utilisation</h2>
+
+    <h3>Sur le téléphone</h3>
+    <p>Touchez une station pour la lancer. La station en cours est encadrée de blanc. Les boutons ⏮ ⏭ passent à la station précédente ou suivante.</p>
+
+    <h3>Chromecast</h3>
+    <p>Touchez l'icône Cast, à droite des boutons de lecture, et choisissez votre enceinte ou votre TV. Pendant la diffusion :</p>
+    <ul>
+      <li>les touches de volume du téléphone règlent le volume du Chromecast ;</li>
+      <li>si le téléphone perd le wifi un moment, l'appli affiche « Reconnexion à… » et se reconnecte toute seule, sans couper la musique ;</li>
+      <li>pour arrêter, touchez à nouveau l'icône Cast, puis <span class="menu">Arrêter la diffusion</span>.</li>
+    </ul>
+
+    <h3>Économiseur d'écran</h3>
+    <p><span class="menu">Paramètres</span> › <span class="menu">Affichage</span> › <span class="menu">Économiseur d'écran</span> › choisissez <span class="menu">Fip – titre en cours</span>. Il s'affiche quand le téléphone est en charge et en veille. Selon les marques, ce menu peut s'appeler autrement ou être absent.</p>
+  </section>
+
+  <section id="version-web">
+    <h2>Il existe aussi une version web</h2>
+    <p>Avant cette appli, il y a eu <a href="https://github.com/bertrandgorge/fip"><strong>bertrandgorge/fip</strong></a> : un lecteur léger pour Fip et France Musique, en pure page web, sans rien à installer. Il s'ouvre directement sur <a href="https://bertrandgorge.github.io/fip/"><strong>bertrandgorge.github.io/fip</strong></a>, sur téléphone comme sur ordinateur, et peut être ajouté à l'écran d'accueil comme une appli.</p>
+    <p>La version web gère déjà beaucoup de choses : flux haute définition, Chromecast (de préférence avec Chrome), titres en cours, et boutons suivant / précédent d'un casque ou d'une voiture en Bluetooth pour changer de station. On peut aussi démarrer sur une station précise avec une adresse comme <code>?radio=fiprock</code>.</p>
+    <p>Sa limite, c'est <strong>Android Auto</strong> : une page web ne peut pas s'y intégrer, et les boutons suivant / précédent y lancent la première appli musicale installée au lieu de changer de station. C'est pour lever cette limite que l'appli Android existe.</p>
+    <table>
+      <tr><th></th><th>Version web</th><th>Appli Android (cette page)</th></tr>
+      <tr><td>Installation</td><td>Aucune, dans le navigateur</td><td>APK, via Obtainium</td></tr>
+      <tr><td>Appareils</td><td>Téléphone et ordinateur</td><td>Android uniquement</td></tr>
+      <tr><td>Stations</td><td>Fip et France Musique</td><td>Fip, France Musique, Inter, Info, Culture</td></tr>
+      <tr><td>Bluetooth (casque, voiture)</td><td>Oui, change de station</td><td>Oui, change de station</td></tr>
+      <tr><td>Android Auto</td><td>Non</td><td>Oui</td></tr>
+      <tr><td>Chromecast</td><td>Oui</td><td>Oui, avec touches de volume et reconnexion automatique</td></tr>
+    </table>
+    <p>Pour écouter sur ordinateur, ou sans rien installer, la version web est la bonne option. Pour Android Auto, prenez l'appli Android.</p>
+  </section>
+
+</main>
+
+<footer>
+  <p>Fip pour Android est un projet personnel, libre et non officiel, sans lien avec Radio France. Fip, France Musique, France Inter, France Info, France Culture et leurs logos sont des marques de Radio France. Les flux et les informations sur les titres viennent des services publics de Radio France ; les pochettes, de l'API iTunes Search.</p>
+  <p><a href="https://github.com/bertrandgorge/fip-native">Code source sur GitHub</a> · <a href="https://github.com/bertrandgorge/fip-native/issues">Signaler un problème</a> · <a href="https://bertrandgorge.github.io/fip/">Version web</a></p>
+</footer>
+
+</body>
+</html>
