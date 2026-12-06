@@ -14,6 +14,7 @@ Version native de [bertrandgorge/fip](https://github.com/bertrandgorge/fip) ([ve
 - **Suivant / précédent** (Bluetooth, casque, volant, notification, Android Auto) : ces boutons passent d'une station à l'autre en boucle (`playback/StationPlayer.kt`).
 - **Chromecast** : bouton Cast à droite des boutons de lecture. L'app envoie le flux AAC Icecast au récepteur multimédia par défaut de Google. Les touches de volume du téléphone règlent le Chromecast, et l'app se reconnecte seule après une coupure wifi.
 - **Titre en cours** via l'[API GraphQL Radio France](https://developers.radiofrance.fr/doc). Le titre est redemandé à la fin prévue du morceau, ou toutes les 30 s. Sur les radios parlées, l'app affiche l'émission en cours.
+- **Titres passés** : bouton horloge à gauche de « précédent ». La requête `grid` de l'API est limitée à 24 h et 100 éléments par appel : l'app interroge des tranches de 4 h en parallèle et redécoupe celles qui atteignent la limite (`data/RadioFranceApi.kt`). Chaque titre propose une recherche YouTube Music, Spotify, Deezer ou Apple Music (`ui/HistorySheet.kt`).
 - **Pochette** : l'API Radio France n'en fournit pas. L'app la cherche dans l'API publique iTunes Search, sans clé.
 - **Écran de verrouillage, notification, Bluetooth (AVRCP)** : titre, artiste et pochette, via la MediaSession Media3.
 - **Économiseur d'écran** (DreamService) : affiche l'heure, la station, le titre et la pochette. Le bloc se déplace toutes les minutes.

@@ -34,6 +34,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +72,7 @@ fun MainScreen(
     onPrevious: () -> Unit,
 ) {
     val state by NowPlayingRepository.state.collectAsStateWithLifecycle()
+    var showHistory by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(
         Modifier
@@ -86,7 +90,7 @@ fun MainScreen(
                 .heightIn(min = maxHeight)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            NowPlayingCard(state, onPlayPause, onNext, onPrevious)
+            NowPlayingCard(state, onPlayPause, onNext, onPrevious, onHistory = { showHistory = true })
             Spacer(Modifier.height(SECTION_SPACING))
             Spacer(Modifier.weight(1f))
             StationGroup.entries.forEachIndexed { index, group ->
@@ -96,6 +100,11 @@ fun MainScreen(
             Spacer(Modifier.height(8.dp))
         }
     }
+
+    val station = state.station
+    if (showHistory && station != null) {
+        HistorySheet(station, onDismiss = { showHistory = false })
+    }
 }
 
 @Composable
@@ -104,6 +113,7 @@ private fun NowPlayingCard(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    onHistory: () -> Unit,
 ) {
     val stationColors = (state.station ?: Stations.default).colors()
     val accent = stationColors.background
@@ -149,7 +159,16 @@ private fun NowPlayingCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Deux colonnes de même poids de part et d'autre : les contrôles restent centrés.
-                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    IconButton(onClick = onHistory) {
+                        Icon(painterResource(R.drawable.ic_history), contentDescription = "Titres passés")
+                    }
+                }
                 IconButton(onClick = onPrevious) {
                     Icon(painterResource(R.drawable.ic_skip_previous), contentDescription = "Station précédente")
                 }
