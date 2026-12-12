@@ -94,7 +94,13 @@ class PlaybackService : MediaLibraryService() {
 
     /** Station courante, indépendante du lecteur (survit au passage local ⇄ Cast). */
     private var currentStation: Station = Stations.default
+        set(value) {
+            field = value
+            prefs.edit().putString(KEY_LAST_STATION, value.id).apply()
+        }
 
+    /** Garde la dernière station écoutée, pour la reprise depuis la voiture ou le Bluetooth. */
+    private val prefs by lazy { getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
 
     private val activePlayer: Player
         get() = (session.player as StationPlayer).wrappedPlayer
@@ -105,8 +111,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         StationArtwork.init(this)
-        // On démarre toujours sur Fip ; on navigue ensuite avec suivant / précédent.
-        currentStation = Stations.default
+        // L'app démarre toujours sur Fip (valeur initiale de currentStation) ; on navigue ensuite
+        // avec suivant / précédent. Seule la reprise (onPlaybackResumption) relit la dernière station.
 
         exoPlayer = ExoPlayer.Builder(this)
             .setAudioAttributes(
@@ -662,16 +668,20 @@ class PlaybackService : MediaLibraryService() {
             return Futures.immediateFuture(resolvePlaylist(requested))
         }
 
-        /** Bouton « lecture » Bluetooth / Auto alors que l'app n'est pas lancée. */
+        /** Bouton « lecture » Bluetooth / Auto alors que l'app n'est pas lancée : on reprend la dernière station. */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
-        ): ListenableFuture<MediaItemsWithStartPosition> =
-            Futures.immediateFuture(resolvePlaylist(null))
+        ): ListenableFuture<MediaItemsWithStartPosition> {
+            Stations.byId(prefs.getString(KEY_LAST_STATION, null))?.let { currentStation = it }
+            return Futures.immediateFuture(resolvePlaylist(null))
+        }
     }
 
     private companion object {
         const val TAG = "PlaybackService"
+        const val PREFS_NAME = "playback"
+        const val KEY_LAST_STATION = "last_station"
         const val DEFAULT_POLL_MS = 30_000L
         const val MIN_POLL_MS = 10_000L
         const val MAX_RETRIES = 5

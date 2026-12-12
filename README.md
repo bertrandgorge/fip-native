@@ -101,7 +101,7 @@ Quelques choix techniques :
 Poussez un tag `vX.Y.Z` :
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
 Le workflow `.github/workflows/release.yml` compile l'APK signé et le publie dans une release GitHub, que suit Obtainium. Le dépôt a besoin de ces secrets : `RADIOFRANCE_TOKEN`, `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`.

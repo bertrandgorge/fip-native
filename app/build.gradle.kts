@@ -40,7 +40,7 @@ android {
         targetSdk = 35
         // En CI, numéro de build et nom de version viennent du workflow (tag vX.Y.Z).
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME")?.removePrefix("v") ?: "0.1.0"
+        versionName = System.getenv("VERSION_NAME")?.removePrefix("v") ?: "0.3.1"
         buildConfigField("String", "RADIOFRANCE_TOKEN", "\"$radioFranceToken\"")
     }
 

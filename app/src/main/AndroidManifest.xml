@@ -34,8 +34,19 @@
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
+
+        <!-- Bouton « lecture » (Bluetooth, voiture) alors que l'app n'est pas lancée : sans ce
+             récepteur déclaré, Android ne peut pas relancer l'app et donne la main à une autre. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Économiseur d'écran affichant le titre en cours. -->
         <service
