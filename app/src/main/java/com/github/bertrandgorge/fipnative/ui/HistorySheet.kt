@@ -159,7 +159,7 @@ private fun TrackRow(track: PlayedTrack) {
             }
         }
         Spacer(Modifier.width(4.dp))
-        ExternalLinkButton(track)
+        ExternalLinkButton(track.title, track.artist)
     }
 }
 
@@ -171,8 +171,9 @@ private enum class MusicService(val label: String, val searchUrl: (String) -> St
     APPLE_MUSIC("Apple Music (iTunes)", { "https://music.apple.com/search?term=$it" }),
 }
 
+/** Bouton qui propose de chercher le titre sur un service de streaming. */
 @Composable
-private fun ExternalLinkButton(track: PlayedTrack) {
+internal fun ExternalLinkButton(title: String, artist: String?) {
     val uriHandler = LocalUriHandler.current
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -180,7 +181,7 @@ private fun ExternalLinkButton(track: PlayedTrack) {
             Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = "Écouter ailleurs", tint = OnSurfaceMuted)
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            val query = listOfNotNull(track.title, track.artist?.substringBefore(",")).joinToString(" ")
+            val query = listOfNotNull(title, artist?.substringBefore(",")).joinToString(" ")
             // Les liens https s'ouvrent dans l'appli correspondante si elle est installée.
             val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
             MusicService.entries.forEach { service ->

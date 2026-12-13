@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.mediarouter.app.MediaRouteButton
 import com.github.bertrandgorge.fipnative.R
@@ -73,6 +78,7 @@ fun MainScreen(
 ) {
     val state by NowPlayingRepository.state.collectAsStateWithLifecycle()
     var showHistory by rememberSaveable { mutableStateOf(false) }
+    var showArtwork by rememberSaveable { mutableStateOf(false) }
 
     BoxWithConstraints(
         Modifier
@@ -90,7 +96,11 @@ fun MainScreen(
                 .heightIn(min = maxHeight)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            NowPlayingCard(state, onPlayPause, onNext, onPrevious, onHistory = { showHistory = true })
+            NowPlayingCard(
+                state, onPlayPause, onNext, onPrevious,
+                onHistory = { showHistory = true },
+                onArtwork = { showArtwork = true },
+            )
             Spacer(Modifier.height(SECTION_SPACING))
             Spacer(Modifier.weight(1f))
             StationGroup.entries.forEachIndexed { index, group ->
@@ -105,6 +115,9 @@ fun MainScreen(
     if (showHistory && station != null) {
         HistorySheet(station, onDismiss = { showHistory = false })
     }
+    if (showArtwork && station != null) {
+        ArtworkDialog(state, onDismiss = { showArtwork = false })
+    }
 }
 
 @Composable
@@ -114,6 +127,7 @@ private fun NowPlayingCard(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onHistory: () -> Unit,
+    onArtwork: () -> Unit,
 ) {
     val stationColors = (state.station ?: Stations.default).colors()
     val accent = stationColors.background
@@ -121,7 +135,14 @@ private fun NowPlayingCard(
         Column(Modifier.padding(16.dp)) {
             // Vignette calée en haut : elle ne bouge pas quand le titre passe sur deux lignes.
             Row(verticalAlignment = Alignment.Top) {
-                Artwork(state, accent)
+                Artwork(
+                    state,
+                    accent,
+                    Modifier
+                        .size(96.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = state.station != null, onClickLabel = "Agrandir la pochette", onClick = onArtwork),
+                )
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -202,10 +223,7 @@ private fun NowPlayingCard(
 }
 
 @Composable
-private fun Artwork(state: NowPlaying, accent: Color) {
-    val modifier = Modifier
-        .size(96.dp)
-        .clip(RoundedCornerShape(8.dp))
+private fun Artwork(state: NowPlaying, accent: Color, modifier: Modifier) {
     val station = state.station
     // Sans pochette, le logo de la station.
     val logo = remember(station?.id) {
@@ -219,6 +237,56 @@ private fun Artwork(state: NowPlaying, accent: Color) {
     } else {
         Box(modifier.background(accent.copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_radio), contentDescription = null, tint = accent, modifier = Modifier.size(48.dp))
+        }
+    }
+}
+
+/** Pochette en grand, avec les infos du titre en cours et les liens vers les services de streaming. */
+@Composable
+private fun ArtworkDialog(state: NowPlaying, onDismiss: () -> Unit) {
+    val accent = (state.station ?: Stations.default).colors().background
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = SurfaceColor,
+            modifier = Modifier
+                .padding(16.dp)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(),
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                // Toucher la pochette referme la popup.
+                Artwork(
+                    state,
+                    accent,
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clickable(onClickLabel = "Fermer", onClick = onDismiss),
+                )
+                Row(
+                    Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = (state.station?.fullName ?: "Radio France").uppercase(),
+                            color = accent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                        )
+                        Text(
+                            text = state.title ?: state.station?.fullName.orEmpty(),
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        state.artist?.let { Text(it, fontSize = 16.sp) }
+                        state.albumLine?.let { Text(it, fontSize = 13.sp, color = OnSurfaceMuted) }
+                    }
+                    state.title?.let { ExternalLinkButton(it, state.artist) }
+                }
+            }
         }
     }
 }
