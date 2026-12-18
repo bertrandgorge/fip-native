@@ -3,6 +3,10 @@ package com.github.bertrandgorge.fipnative.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.cast.CastPlayer
@@ -78,6 +82,10 @@ class PlaybackService : MediaLibraryService() {
     private var retryCount = 0
     private var castReconnectTimeout: Job? = null
 
+    /** Début de la coupure du flux local (horloge elapsedRealtime), ou `null` s'il joue. */
+    private var streamLostAt: Long? = null
+    private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
+
     /** Dernière suspension de session : appareil concerné, état de lecture, heure. */
     private var lastSuspension: Suspension? = null
 
@@ -141,6 +149,7 @@ class PlaybackService : MediaLibraryService() {
 
         exoPlayer.addListener(PlayerListener(exoPlayer))
         setupCast()
+        connectivity?.registerDefaultNetworkCallback(networkWatcher)
         publishState()
         refreshMetadata()
     }
@@ -154,6 +163,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         cancelAutoReconnect(null)
+        runCatching { connectivity?.unregisterNetworkCallback(networkWatcher) }
         scope.cancel()
         if (castContext != null) mediaRouter.removeCallback(castRouteWatcher)
         castContext?.sessionManager?.removeSessionManagerListener(castSessionListener, CastSession::class.java)
@@ -467,6 +477,7 @@ class PlaybackService : MediaLibraryService() {
             }
             if (events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) && owner.playbackState == Player.STATE_READY) {
                 retryCount = 0
+                streamLostAt = null
             }
             publishState()
         }
@@ -474,7 +485,9 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayerError(error: PlaybackException) {
             if (owner !== exoPlayer || owner !== activePlayer) return
             Log.w(TAG, "Erreur de lecture", error)
-            if (!owner.playWhenReady || retryCount >= MAX_RETRIES) return
+            if (!owner.playWhenReady) return
+            if (streamLostAt == null) streamLostAt = SystemClock.elapsedRealtime()
+            if (retryCount >= MAX_RETRIES) return
             retryCount++
             retryJob?.cancel()
             retryJob = scope.launch {
@@ -485,6 +498,40 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
+    }
+
+    // --- Retour du réseau ------------------------------------------------------------------
+
+    /**
+     * Quand Internet revient (réseau validé), on relance le flux local s'il a été coupé il y a
+     * moins de [STREAM_RESUME_WINDOW_MS] et que l'utilisateur n'a pas mis en pause entre-temps.
+     * Les nouvelles tentatives de [PlayerListener.onPlayerError] s'épuisent en une trentaine
+     * de secondes ; ceci couvre les coupures plus longues (tunnel, zone blanche).
+     */
+    private val networkWatcher = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+            scope.launch { onInternetBack() }
+        }
+    }
+
+    private fun onInternetBack() {
+        val lostAt = streamLostAt ?: return
+        if (activePlayer !== exoPlayer || exoPlayer.playerError == null) return
+        if (!exoPlayer.playWhenReady) {
+            streamLostAt = null
+            return
+        }
+        if (SystemClock.elapsedRealtime() - lostAt > STREAM_RESUME_WINDOW_MS) {
+            Log.i(TAG, "Réseau retrouvé, mais flux perdu depuis trop longtemps : pas de reprise")
+            streamLostAt = null
+            return
+        }
+        Log.i(TAG, "Réseau retrouvé : relance du flux")
+        retryJob?.cancel()
+        retryCount = 0
+        exoPlayer.seekToDefaultPosition()
+        exoPlayer.prepare()
     }
 
     private fun publishState() {
@@ -685,6 +732,7 @@ class PlaybackService : MediaLibraryService() {
         const val DEFAULT_POLL_MS = 30_000L
         const val MIN_POLL_MS = 10_000L
         const val MAX_RETRIES = 5
+        const val STREAM_RESUME_WINDOW_MS = 2 * 60_000L
         const val CAST_RECONNECT_TIMEOUT_MS = 2 * 60_000L
         const val INVOLUNTARY_LOSS_WINDOW_MS = 30_000L
         const val STATION_BANNER_MS = 5_000L
